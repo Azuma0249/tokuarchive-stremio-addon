@@ -30,7 +30,7 @@ const manifest = {
   version: "1.0.0",
   name: "TokuArchive",
   description: "Kamen Rider, Super Sentai and Ultraman",
-  resources: ["catalog"],
+  resources: ["catalog", "meta"],
   types: ["series"],
   catalogs: Object.entries(categories).map(([id, name]) => ({
     type: "series",
@@ -136,6 +136,60 @@ app.get("/catalog/:type/:id.json", async (req, res) => {
   } catch (error) {
     console.error(error.message);
     res.status(500).json({ metas: [] });
+  }
+});
+
+
+app.get("/meta/series/:id.json", async (req, res) => {
+  try {
+    const id = decodeURIComponent(req.params.id);
+    const parts = id.split(":");
+    const category = parts[1];
+    const slug = parts.slice(2).join(":");
+
+    const catalogs = await getCatalogs();
+    const item = catalogs[category]?.find(meta => {
+      const itemSlug = meta.name.toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "");
+
+      return itemSlug === slug;
+    });
+
+    if (!item) {
+      return res.json({ meta: null });
+    }
+
+    const response = await axios.get(
+      "https://api.tvmaze.com/search/shows",
+      {
+        params: { q: item.name },
+        timeout: 15000
+      }
+    );
+
+    const match = response.data.find(result =>
+      result.show.name.toLowerCase() === item.name.toLowerCase()
+    );
+
+    const show = match?.show;
+
+    res.json({
+      meta: {
+        id: item.id,
+        type: "series",
+        name: item.name,
+        poster: show?.image?.original || show?.image?.medium,
+        description: show?.summary
+          ?.replace(/<[^>]*>/g, " ")
+          || item.description,
+        releaseInfo: item.releaseInfo,
+        genres: show?.genres || []
+      }
+    });
+  } catch (error) {
+    console.error("Metadata error:", error.message);
+    res.json({ meta: null });
   }
 });
 
